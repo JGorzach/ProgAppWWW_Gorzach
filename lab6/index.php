@@ -1,48 +1,36 @@
 <?php
-    require_once __DIR__.'/cfg.php';
-    $mapa = [
-        'glowna' => [
-            'tytul' => 'Strona Główna',
-            'lokalizacja' => 'html/glowna.html'
-            ],
-        'kontakt' => [
-            'tytul' => 'Kontakt',
-            'lokalizacja' => 'html/kontakt.html'
-        ],
-        'produkt' => [
-            'tytul' => 'Produkty',
-            'lokalizacja' => 'html/produkty.html'
-        ],
-        'filmy' => [
-            'tytul' => 'Filmy',
-            'lokalizacja' => 'html/filmy.html'
-        ]
-    ];
+    
+    require_once __DIR__.'/showpage.php';
 
     $idp = $_GET['idp'] ?? 'glowna';
     if ($idp === ''){
         $idp = 'glowna';
     }
-
+    $poprawnyAlias = is_string($idp) && preg_match('/^[a-z0-9-]{1,20}$/', $idp) === 1;
+    $menu = [];
     $tytul = '';
-    $plik = '';
+    $tresc = null;
     $komunikat = '';
-    if (is_array($idp) || !array_key_exists($idp, $mapa)){
-        http_response_code(404);
-        $tytul = 'Błąd 404';
-        $komunikat = 'Nie ma takiej podstrony. <a href="index.php">Wróc na strone głowną</a>';
+    try {
+        require_once __DIR__.'/cfg.php';
+        $stmtMenu = $pdo->query('SELECT alias, page_title FROM page_list WHERE status = 1 ORDER BY id');
+        $menu = $stmtMenu->fetchAll(PDO::FETCH_ASSOC);
+        $strona = $poprawnyAlias ? PokazPodstrone($pdo, $idp) : NULL;
+        if ($strona === null){
+            http_response_code(404);
+            $tytul = 'Błąd 400';
+            $komunikat = 'Im going back to 404... <a href="index.php">Wróć na strone głowną</a>';
+        }
+        else {
+            $tytul = $strona['page_title'];
+            $tresc = $strona['page_content'];
+        }
     }
-    else {
-        $tytul = $mapa[$idp]['tytul'];
-        $sciezka = __DIR__.'/'.$mapa[$idp]['lokalizacja'];
-        if(!is_file($sciezka) || !is_readable($sciezka)){
-            http_response_code(500);
-            $tytul = 'Błąd 500';
-            $komunikat = 'Błąd serwera, nie można wyświetlić strony.';
-        }
-        else{
-            $plik = $sciezka;
-        }
+    catch (PDOException $e){
+        error_log("Arwaria bazy danych w index.php: ".$e->getMessage());
+        http_response_code(500);
+        $tytul = 'Bład 500';
+        $komunikat = "Błąd serwera, nie można wyświetlić zawartości strony. Spróbuj ponownie później";
     }
 ?>
 <!doctype html>
@@ -70,14 +58,11 @@
 
         <nav>
             <?php
-                foreach ($mapa as $podstrona => $dane){
-                    if ($podstrona === $idp){
-                        $aktywna = 'aria-current="page"';
-                    }
-                    else{
-                        $aktywna = 'aria-current=""';
-                    }
-                    echo '<a href="index.php?idp='.$podstrona.'"'.$aktywna.'>'.$dane['tytul'].'</a>';
+                foreach ($menu as $podstrona){
+                    $aktywna = ($tresc !== null && $podstrona['alias'] == $idp) ? ' aria-current="page"' : '';
+                    $aliasBezpieczny = htmlspecialchars($podstrona['alias'], ENT_QUOTES, 'UTF-8');
+                    $tytulBezpieczny = htmlspecialchars($podstrona['page_title'], ENT_QUOTES, 'UTF-8');
+                    echo '<a href="index.php?idp='.$aliasBezpieczny.'"'.$aktywna.'>'.$tytulBezpieczny.'</a>';
                 }
             ?>
             <a href="lab4.php">Katalog PHP</a>
@@ -85,8 +70,8 @@
 
         <main class="container">
          <?php 
-            if($plik !== ''){
-                include $plik;
+            if($tresc !== null){
+                echo $tresc;
             }
             else{
                 echo '<p>'.$komunikat.'</p>';
@@ -95,7 +80,7 @@
         </main>
 
         <footer>
-            <small>A to jest stopka&copy;</small>
+            <small>A to jest stopka&copy; Wersja strony v0.6</small>
             <input type="button" id="DarkMode" value="Tryb Ciemny"></input>
             <small id="zegar"></small>
             <button id="start">Start Zegaru</button>
